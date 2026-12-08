@@ -989,4 +989,349 @@ export default function App() {
         {/* Columna izquierda: Campo y vuelo */}
         <section className="lg:col-span-7 flex flex-col gap-3">
           <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-3">
-            <div class
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-semibold">
+                  Néctar: {beeNectar}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-900 font-semibold">
+                  Polen: {beePollen}
+                  {beePollenSpecies ? ` (${FLOWER_SPECIES[beePollenSpecies].shortName})` : ""}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-sky-100 text-sky-900 font-semibold">
+                  Agua: {beeWater}/25
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-lime-100 text-lime-900 font-semibold">
+                  Energía: {beeEnergy}%
+                </span>
+                {beeDisoriented > 10 && (
+                  <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-semibold animate-pulse">
+                    Desorientada: {beeDisoriented}%
+                  </span>
+                )}
+              </div>
+
+              <button
+                onClick={() => {
+                  setBufferStrip((b) => !b);
+                  pushMessage(
+                    !bufferStrip
+                      ? "Plantaste una franja floral de amortiguamiento para frenar la deriva química."
+                      : "Retiraste la franja floral de amortiguamiento."
+                  );
+                }}
+                className={`px-3 py-1 rounded-full font-semibold border transition flex items-center gap-1 ${
+                  bufferStrip
+                    ? "bg-pink-100 text-pink-900 border-pink-300"
+                    : "bg-stone-100 text-stone-700 border-stone-300 hover:bg-stone-200"
+                }`}
+              >
+                <Sprout className="w-3.5 h-3.5" />
+                {bufferStrip ? "Franja floral activa" : "Plantar franja floral"}
+              </button>
+            </div>
+
+            <div className="relative rounded-xl overflow-hidden border border-stone-200">
+              <canvas
+                ref={canvasRef}
+                width={760}
+                height={430}
+                onClick={handleCanvasClick}
+                className="w-full h-auto block cursor-crosshair"
+              />
+            </div>
+
+            {/* Leyenda de especies y clima */}
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70">
+                <p className="font-semibold text-stone-700 mb-1 flex items-center gap-1">
+                  <Flower2 className="w-3.5 h-3.5 text-amber-600" />
+                  Flores para polinizar y recolectar:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {Object.values(FLOWER_SPECIES).map((sp) => (
+                    <span
+                      key={sp.id}
+                      className="inline-flex items-center gap-1.5 bg-white px-2 py-1 rounded-md border border-stone-200"
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: sp.center }}
+                      />
+                      {sp.shortName} → {sp.fruitLabel}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70">
+                <p className="font-semibold text-stone-700 mb-1 flex items-center gap-1">
+                  {renderWeatherIcon(currentWeather.icon)}
+                  Efecto climático actual ({currentWeather.name}):
+                </p>
+                <p className="text-stone-600 leading-snug">{currentWeather.desc}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Columna derecha: Simulador del panal y decisiones */}
+        <section className="lg:col-span-5 flex flex-col gap-3">
+          {/* Indicadores clave */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Miel cosechada</span>
+                <Award className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-xl font-bold text-amber-900 mt-0.5">{harvestedHoney} kg</div>
+            </div>
+
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Flores polinizadas</span>
+                <Flower2 className="w-4 h-4 text-emerald-600" />
+              </div>
+              <div className="text-xl font-bold text-emerald-800 mt-0.5">{pollinatedTotal}</div>
+            </div>
+
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Clima interno</span>
+                <Thermometer className="w-4 h-4 text-rose-500" />
+              </div>
+              <div className="text-lg font-bold text-stone-900 mt-0.5">{hiveTemp} °C</div>
+              <span
+                className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${tempStatus.cls}`}
+              >
+                {tempStatus.label}
+              </span>
+            </div>
+
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Carga química</span>
+                <ShieldAlert className="w-4 h-4 text-red-500" />
+              </div>
+              <div className="text-xl font-bold text-stone-900 mt-0.5">{sublethalLoad}%</div>
+              <div className="w-full h-1.5 bg-stone-100 rounded-full mt-1.5 overflow-hidden">
+                <div
+                  className="h-full bg-red-500 transition-all"
+                  style={{ width: `${Math.min(100, sublethalLoad)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Celdas del panal */}
+          <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-3.5">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div>
+                <h2 className="font-bold text-sm text-stone-800">Interior del Panal</h2>
+                <p className="text-xs text-stone-500">
+                  {audienceMode === "kids"
+                    ? "Cría (centro), polen, néctar fresco y miel tapada con cera."
+                    : "Maduración de néctar a miel operculada y equilibrio de reservas."}
+                </p>
+              </div>
+              <button
+                onClick={harvestCappedHoney}
+                className="bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold px-3 py-1.5 rounded-xl transition shrink-0"
+              >
+                Cosechar miel
+              </button>
+            </div>
+
+            <div className="grid grid-cols-6 gap-1.5 bg-amber-50/80 p-2.5 rounded-xl border border-amber-200/60">
+              {cells.map((cell) => {
+                let bg = "bg-stone-100 border-stone-300";
+                let label = "Vacía";
+                if (cell.type === "brood") {
+                  bg = "bg-amber-200 border-amber-400";
+                  label = "Cría";
+                } else if (cell.type === "pollen") {
+                  bg = "bg-yellow-300 border-yellow-500";
+                  label = "Polen";
+                } else if (cell.type === "nectar") {
+                  bg = "bg-amber-100 border-amber-300";
+                  label = `${Math.round(cell.fill)}%`;
+                } else if (cell.type === "honey") {
+                  bg = "bg-amber-500 border-amber-700 text-white";
+                  label = "Miel";
+                }
+
+                return (
+                  <div
+                    key={cell.id}
+                    title={`Celda ${cell.id + 1}: ${label}`}
+                    className={`h-10 rounded-lg border flex flex-col items-center justify-center text-[10px] font-bold select-none ${bg}`}
+                  >
+                    <span>{label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Roles de obreras */}
+          <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-3.5">
+            <h2 className="font-bold text-sm text-stone-800 mb-2 flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-amber-600" />
+              Tareas de las Obreras (100%)
+            </h2>
+
+            <div className="space-y-2 text-xs">
+              {[
+                {
+                  key: "foragers",
+                  name: "Pecoreadoras",
+                  desc: "Salen a buscar néctar, polen y agua.",
+                  val: workers.foragers,
+                },
+                {
+                  key: "ventilators",
+                  name: "Ventiladoras",
+                  desc: "Espesan el néctar y enfrían el nido.",
+                  val: workers.ventilators,
+                },
+                {
+                  key: "nurses",
+                  name: "Nodrizas",
+                  desc: "Alimentan y cuidan la cría.",
+                  val: workers.nurses,
+                },
+              ].map((role) => (
+                <div
+                  key={role.key}
+                  className="flex items-center justify-between bg-stone-50 px-3 py-2 rounded-xl border border-stone-200/70"
+                >
+                  <div>
+                    <div className="font-semibold text-stone-800">
+                      {role.name}: <span className="text-amber-700">{role.val}%</span>
+                    </div>
+                    <div className="text-[11px] text-stone-500">{role.desc}</div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => adjustRole(role.key, -5)}
+                      className="w-6 h-6 rounded-md bg-white border border-stone-300 font-bold hover:bg-stone-100"
+                    >
+                      -
+                    </button>
+                    <button
+                      onClick={() => adjustRole(role.key, 5)}
+                      className="w-6 h-6 rounded-md bg-white border border-stone-300 font-bold hover:bg-stone-100"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {audienceMode === "adults" && (
+              <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-1">
+                <p className="font-semibold">Lectura técnica del estado actual:</p>
+                <p>
+                  • Multiplicador estacional de néctar: <strong>{currentSeason.nectarMult}x</strong>
+                </p>
+                <p>
+                  • Deriva química efectiva por viento/franja:{" "}
+                  <strong>
+                    {Math.round(currentWeather.driftMult * (bufferStrip ? 0.45 : 1.0) * 100)}%
+                  </strong>
+                </p>
+                <p>
+                  • Lleva <strong>agua</strong> del bebedero a la colmena en olas de calor para sostener
+                  los 35 °C de cría.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {/* Modal Cuaderno de la Colmena */}
+      {showNotebook && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-5 shadow-xl border border-amber-200">
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-amber-700" />
+                <h3 className="font-bold text-base text-stone-900">Cuaderno de la Colmena</h3>
+              </div>
+              <button
+                onClick={() => setShowNotebook(false)}
+                className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200"
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 my-3 text-xs">
+              {[
+                { id: "life", label: "Vida y roles" },
+                { id: "honey", label: "Cómo hacen miel" },
+                { id: "pollination", label: "Polinización" },
+                { id: "weather", label: "Clima y agua" },
+                { id: "pesticides", label: "Plaguicidas" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveNoteTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                    activeNoteTab === tab.id
+                      ? "bg-amber-500 text-white"
+                      : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-sm text-stone-700 leading-relaxed bg-amber-50/60 p-4 rounded-xl border border-amber-200/70">
+              {activeNoteTab === "life" && (
+                <p>
+                  Dentro de la colmena existe división del trabajo según la edad y las necesidades
+                  del nido: las abejas limpian, alimentan crías (nodrizas), construyen cera,
+                  ventilan y finalmente salen a pecorear néctar, polen, propóleo y agua.
+                </p>
+              )}
+              {activeNoteTab === "honey" && (
+                <p>
+                  La miel no aparece lista en la flor: las abejas recogen néctar, lo procesan y
+                  reducen su humedad con ventilación y manejo dentro del panal hasta que alcanza la
+                  densidad adecuada y queda <strong>operculada</strong> con cera.
+                </p>
+              )}
+              {activeNoteTab === "pollination" && (
+                <p>
+                  Al visitar flores de la misma especie, las abejas trasladan polen de una flor a
+                  otra. Eso favorece la fecundación, la formación de semillas y frutos, y la
+                  diversidad vegetal del entorno.
+                </p>
+              )}
+              {activeNoteTab === "weather" && (
+                <p>
+                  El viento fuerte empuja el vuelo y expande la deriva de pulverizaciones; la
+                  lluvia dificulta volar y frena el néctar, pero limpia residuos; y en días de calor
+                  las abejas llevan agua y ventilan para mantener cerca de <strong>35 °C</strong> en
+                  la zona de cría.
+                </p>
+              )}
+              {activeNoteTab === "pesticides" && (
+                <p>
+                  Los plaguicidas pueden provocar mortalidad directa o{" "}
+                  <strong>efectos subletales</strong> (desorientación, menor memoria o fatiga) que
+                  debilitan la colmena. Las franjas florales de amortiguamiento y el cuidado en la
+                  aplicación ayudan a reducir la deriva.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
