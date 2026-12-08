@@ -1,0 +1,992 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Bug,
+  Droplets,
+  Flower2,
+  BookOpen,
+  Sun,
+  Wind,
+  CloudRain,
+  Flame,
+  ShieldAlert,
+  Sprout,
+  RefreshCw,
+  Award,
+  Sparkles,
+  Thermometer,
+  Users,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+
+const FLOWER_SPECIES = {
+  citrus: {
+    id: "citrus",
+    name: "Azahar de Cítricos",
+    shortName: "Cítricos",
+    color: "#FFFBEB",
+    petal: "#FDE68A",
+    center: "#F59E0B",
+    nectarValue: 18,
+    pollenValue: 12,
+    fruitLabel: "Naranja",
+    fruitColor: "#F97316",
+    seasonHint: "Floración aromática y abundante néctar",
+  },
+  clover: {
+    id: "clover",
+    name: "Trébol de Pradera",
+    shortName: "Trébol",
+    color: "#FDF2F8",
+    petal: "#FBCFE8",
+    center: "#DB2777",
+    nectarValue: 15,
+    pollenValue: 16,
+    fruitLabel: "Semilla",
+    fruitColor: "#16A34A",
+    seasonHint: "Excelente polen y fijación en el suelo",
+  },
+  eucalyptus: {
+    id: "eucalyptus",
+    name: "Eucalipto",
+    shortName: "Eucalipto",
+    color: "#F0FDF4",
+    petal: "#BBF7D0",
+    center: "#CA8A04",
+    nectarValue: 22,
+    pollenValue: 10,
+    fruitLabel: "Cápsula",
+    fruitColor: "#65A30D",
+    seasonHint: "Néctar denso para reservas y cosecha",
+  },
+};
+
+const SEASONS = [
+  { id: "spring", name: "Primavera", nectarMult: 1.25, pestRisk: 0.45, tempBase: 24 },
+  { id: "summer", name: "Verano", nectarMult: 1.0, pestRisk: 0.75, tempBase: 31 },
+  { id: "autumn", name: "Otoño", nectarMult: 0.85, pestRisk: 0.55, tempBase: 20 },
+  { id: "winter", name: "Invierno", nectarMult: 0.4, pestRisk: 0.15, tempBase: 13 },
+];
+
+const WEATHER_TYPES = {
+  sunny: {
+    id: "sunny",
+    name: "Despejado",
+    icon: "sun",
+    nectarMult: 1.0,
+    driftMult: 1.0,
+    windX: 0,
+    rainEnergyDrain: 1.0,
+    tempDelta: 0,
+    desc: "Cielo despejado y vuelo estable. Ideal para pecorear y polinizar.",
+  },
+  windy: {
+    id: "windy",
+    name: "Viento Fuerte",
+    icon: "wind",
+    nectarMult: 0.9,
+    driftMult: 1.75,
+    windX: -0.95,
+    rainEnergyDrain: 1.15,
+    tempDelta: -1.5,
+    desc: "Ráfagas empujan el vuelo y amplían la deriva de fumigaciones.",
+  },
+  rainy: {
+    id: "rainy",
+    name: "Lluvia",
+    icon: "rain",
+    nectarMult: 0.55,
+    driftMult: 0.35,
+    windX: -0.35,
+    rainEnergyDrain: 2.1,
+    tempDelta: -3.5,
+    desc: "Volar bajo la lluvia cansa rápido; lava residuos pero frena el néctar.",
+  },
+  heatwave: {
+    id: "heatwave",
+    name: "Ola de Calor / Sequía",
+    icon: "heat",
+    nectarMult: 0.65,
+    driftMult: 1.25,
+    windX: 0.2,
+    rainEnergyDrain: 1.1,
+    tempDelta: 4.5,
+    desc: "Menos néctar por calor seco y mayor exigencia térmica en el panal.",
+  },
+};
+
+function createInitialFlowers() {
+  const speciesKeys = Object.keys(FLOWER_SPECIES);
+  const positions = [
+    [220, 145], [275, 185], [190, 225], [320, 130], [355, 215], [250, 265],
+    [390, 165], [435, 235], [310, 295], [475, 145], [515, 205], [415, 295],
+    [165, 315], [235, 345], [365, 340], [465, 325], [535, 285], [295, 210],
+  ];
+  return positions.map(([x, y], idx) => {
+    const spKey = speciesKeys[idx % speciesKeys.length];
+    return {
+      id: idx + 1,
+      x,
+      y,
+      species: spKey,
+      nectar: 100,
+      pollen: 100,
+      pollinated: false,
+      pollinatedCount: 0,
+      fruitProgress: 0,
+      fruitReady: false,
+      swayPhase: idx * 0.7,
+    };
+  });
+}
+
+function createInitialCells() {
+  return Array.from({ length: 24 }, (_, idx) => {
+    if (idx < 6) return { id: idx, type: "brood", fill: 85, capped: true };
+    if (idx < 11) return { id: idx, type: "pollen", fill: 70, capped: false };
+    if (idx < 19) return { id: idx, type: "nectar", fill: 65, capped: false };
+    return { id: idx, type: "honey", fill: 100, capped: true };
+  });
+}
+
+function playTone(enabled, freq = 520, duration = 0.08, type = "sine") {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(0.05, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + duration);
+    setTimeout(() => ctx.close().catch(() => {}), (duration + 0.05) * 1000);
+  } catch {
+    // Ignorar si el navegador bloquea audio
+  }
+}
+
+export default function App() {
+  const [audienceMode, setAudienceMode] = useState("kids");
+  const [soundOn, setSoundOn] = useState(true);
+  const [seasonIdx, setSeasonIdx] = useState(0);
+  const [weatherId, setWeatherId] = useState("sunny");
+  const [dayProgress, setDayProgress] = useState(18);
+  const [dayCount, setDayCount] = useState(1);
+
+  const [beeNectar, setBeeNectar] = useState(0);
+  const [beePollen, setBeePollen] = useState(0);
+  const [beeWater, setBeeWater] = useState(0);
+  const [beePollenSpecies, setBeePollenSpecies] = useState(null);
+  const [beeEnergy, setBeeEnergy] = useState(100);
+  const [beeDisoriented, setBeeDisoriented] = useState(0);
+
+  const [cells, setCells] = useState(createInitialCells);
+  const [harvestedHoney, setHarvestedHoney] = useState(12);
+  const [pollinatedTotal, setPollinatedTotal] = useState(2);
+  const [bufferStrip, setBufferStrip] = useState(false);
+  const [sublethalLoad, setSublethalLoad] = useState(4);
+  const [hiveTemp, setHiveTemp] = useState(35.0);
+
+  const [workers, setWorkers] = useState({
+    foragers: 45,
+    ventilators: 20,
+    nurses: 35,
+  });
+
+  const [sprayState, setSprayState] = useState({
+    active: false,
+    warning: true,
+    timer: 0,
+    intensity: 1.0,
+  });
+
+  const [showNotebook, setShowNotebook] = useState(false);
+  const [activeNoteTab, setActiveNoteTab] = useState("life");
+  const [toast, setToast] = useState(
+    "¡Bienvenido! Vuela a las flores, lleva néctar o agua a la colmena y vigila el clima y la fumigación."
+  );
+
+  const canvasRef = useRef(null);
+  const keysRef = useRef({});
+  const targetPosRef = useRef(null);
+  const flowersRef = useRef(createInitialFlowers());
+  const weatherRef = useRef(weatherId);
+  const sprayRef = useRef(sprayState);
+  const bufferRef = useRef(bufferStrip);
+  const seasonRef = useRef(SEASONS[seasonIdx]);
+  const soundRef = useRef(soundOn);
+
+  const beeRef = useRef({
+    x: 105,
+    y: 230,
+    vx: 0,
+    vy: 0,
+    angle: 0,
+    nectar: 0,
+    pollen: 0,
+    water: 0,
+    pollenSpecies: null,
+    energy: 100,
+    disoriented: 0,
+    wingPhase: 0,
+  });
+
+  useEffect(() => {
+    weatherRef.current = weatherId;
+  }, [weatherId]);
+
+  useEffect(() => {
+    sprayRef.current = sprayState;
+  }, [sprayState]);
+
+  useEffect(() => {
+    bufferRef.current = bufferStrip;
+  }, [bufferStrip]);
+
+  useEffect(() => {
+    seasonRef.current = SEASONS[seasonIdx];
+  }, [seasonIdx]);
+
+  useEffect(() => {
+    soundRef.current = soundOn;
+  }, [soundOn]);
+
+  const currentSeason = SEASONS[seasonIdx];
+  const currentWeather = WEATHER_TYPES[weatherId];
+
+  const pushMessage = (msg) => {
+    setToast(msg);
+  };
+
+  const cycleWeatherManual = () => {
+    const order = ["sunny", "windy", "rainy", "heatwave"];
+    const next = order[(order.indexOf(weatherId) + 1) % order.length];
+    setWeatherId(next);
+    pushMessage(`Cambio de clima: ${WEATHER_TYPES[next].name}. ${WEATHER_TYPES[next].desc}`);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      keysRef.current[e.key.toLowerCase()] = true;
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+      }
+    };
+    const handleKeyUp = (e) => {
+      keysRef.current[e.key.toLowerCase()] = false;
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, []);
+
+  // Ciclo temporal, clima automático, temperatura del nido y fumigación
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setDayProgress((prev) => {
+        if (prev >= 100) {
+          setDayCount((d) => d + 1);
+          setSeasonIdx((s) => (s + 1) % SEASONS.length);
+          const weatherKeys = Object.keys(WEATHER_TYPES);
+          const randomWeather = weatherKeys[Math.floor(Math.random() * weatherKeys.length)];
+          setWeatherId(randomWeather);
+          pushMessage(
+            `Nueva etapa: ${SEASONS[(seasonIdx + 1) % SEASONS.length].name} · Clima: ${WEATHER_TYPES[randomWeather].name}.`
+          );
+          return 0;
+        }
+        return prev + 2;
+      });
+
+      // Regeneración y maduración de flores y frutos
+      flowersRef.current = flowersRef.current.map((f) => {
+        const w = WEATHER_TYPES[weatherRef.current];
+        const regenBoost =
+          seasonRef.current.nectarMult *
+          w.nectarMult *
+          (f.pollinated ? 1.2 : 1.0) *
+          (w.id === "rainy" ? 1.15 : 1.0);
+        const nextFruit =
+          f.pollinated && !f.fruitReady ? Math.min(100, f.fruitProgress + 4) : f.fruitProgress;
+        return {
+          ...f,
+          nectar: Math.min(100, f.nectar + 1.8 * regenBoost),
+          pollen: Math.min(100, f.pollen + 1.5 * regenBoost),
+          fruitProgress: nextFruit,
+          fruitReady: nextFruit >= 100 ? true : f.fruitReady,
+          swayPhase: f.swayPhase + (w.id === "windy" ? 0.24 : 0.08),
+        };
+      });
+
+      // Ciclo de fumigación en parcela derecha
+      setSprayState((prev) => {
+        const nextTimer = prev.timer + 1;
+        if (!prev.active && nextTimer >= 12) {
+          return { active: true, warning: false, timer: 0, intensity: 1.0 };
+        }
+        if (prev.active && nextTimer >= 6) {
+          return { active: false, warning: true, timer: 0, intensity: 1.0 };
+        }
+        return {
+          ...prev,
+          timer: nextTimer,
+          warning: !prev.active && nextTimer >= 8,
+        };
+      });
+
+      // Temperatura interna de la colmena (objetivo óptimo ~35 °C)
+      setHiveTemp((prevTemp) => {
+        const w = WEATHER_TYPES[weatherRef.current];
+        const ambientEffect = (seasonRef.current.tempBase - 22) * 0.12 + w.tempDelta * 0.22;
+        const coolingEffect = workers.ventilators * 0.022;
+        const targetTemp = 35.0 + ambientEffect - coolingEffect + (prevTemp - 35.0) * 0.4;
+        const clamped = Math.max(29.0, Math.min(40.5, targetTemp));
+        return Number((prevTemp * 0.65 + clamped * 0.35).toFixed(1));
+      });
+
+      // Maduración de néctar a miel operculada + lavado de residuos en lluvia
+      setCells((prevCells) =>
+        prevCells.map((c) => {
+          if (c.type === "nectar" && c.fill >= 75) {
+            return { ...c, type: "honey", fill: 100, capped: true };
+          }
+          if (c.type === "nectar") {
+            const ventBonus = workers.ventilators * 0.14;
+            return { ...c, fill: Math.min(100, c.fill + 3 + ventBonus) };
+          }
+          return c;
+        })
+      );
+
+      if (weatherRef.current === "rainy") {
+        setSublethalLoad((s) => Math.max(0, Number((s - 0.35).toFixed(1))));
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [seasonIdx, workers.ventilators]);
+
+  // Loop principal del Canvas 2D
+  useEffect(() => {
+    let animId;
+
+    const render = () => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const width = canvas.width;
+      const height = canvas.height;
+      const bee = beeRef.current;
+      const w = WEATHER_TYPES[weatherRef.current];
+
+      // Movimiento por teclado o clic
+      let ax = 0;
+      let ay = 0;
+      const keys = keysRef.current;
+
+      if (keys["arrowleft"] || keys["a"]) ax -= 0.45;
+      if (keys["arrowright"] || keys["d"]) ax += 0.45;
+      if (keys["arrowup"] || keys["w"]) ay -= 0.45;
+      if (keys["arrowdown"] || keys["s"]) ay += 0.45;
+
+      if (ax !== 0 || ay !== 0) {
+        targetPosRef.current = null;
+      } else if (targetPosRef.current) {
+        const dx = targetPosRef.current.x - bee.x;
+        const dy = targetPosRef.current.y - bee.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 6) {
+          ax = (dx / dist) * 0.36;
+          ay = (dy / dist) * 0.36;
+        } else {
+          targetPosRef.current = null;
+        }
+      }
+
+      // Efecto del viento sobre el vuelo
+      ax += w.windX * 0.085;
+      if (w.id === "windy") {
+        ay += Math.sin(performance.now() * 0.008) * 0.04;
+      }
+
+      if (bee.disoriented > 0) {
+        ax += Math.sin(performance.now() * 0.02) * 0.25;
+        ay += Math.cos(performance.now() * 0.017) * 0.25;
+        bee.disoriented = Math.max(0, bee.disoriented - 0.35);
+        setBeeDisoriented(Math.round(bee.disoriented));
+      }
+
+      bee.vx = (bee.vx + ax) * 0.9;
+      bee.vy = (bee.vy + ay) * 0.9;
+      bee.x = Math.max(24, Math.min(width - 24, bee.x + bee.vx));
+      bee.y = Math.max(24, Math.min(height - 24, bee.y + bee.vy));
+      bee.wingPhase += 0.65;
+
+      const speed = Math.hypot(bee.vx, bee.vy);
+      if (speed > 0.25) {
+        bee.angle = Math.atan2(bee.vy, bee.vx);
+      }
+
+      // Gasto energético (mayor bajo lluvia)
+      const moveDrain = speed > 0.3 ? 0.025 * w.rainEnergyDrain : 0.006 * w.rainEnergyDrain;
+      bee.energy = Math.max(12, bee.energy - moveDrain);
+      setBeeEnergy(Math.round(bee.energy));
+
+      // Interacción con la colmena (izquierda)
+      const hiveX = 76;
+      const hiveY = 230;
+      if (Math.hypot(bee.x - hiveX, bee.y - hiveY) < 48) {
+        if (bee.nectar > 0 || bee.pollen > 0 || bee.water > 0) {
+          const addedNectar = bee.nectar;
+          const addedPollen = bee.pollen;
+          const addedWater = bee.water;
+
+          bee.nectar = 0;
+          bee.pollen = 0;
+          bee.water = 0;
+          bee.pollenSpecies = null;
+          bee.energy = Math.min(100, bee.energy + 35);
+
+          setBeeNectar(0);
+          setBeePollen(0);
+          setBeeWater(0);
+          setBeePollenSpecies(null);
+          setBeeEnergy(Math.round(bee.energy));
+
+          if (addedWater > 0) {
+            setHiveTemp((t) => Number(Math.max(33.5, t - addedWater * 0.04).toFixed(1)));
+          }
+
+          setCells((prev) => {
+            const copy = prev.map((c) => ({ ...c }));
+            let remN = addedNectar;
+            for (const c of copy) {
+              if (remN <= 0) break;
+              if (c.type === "nectar" && c.fill < 100) {
+                const space = 100 - c.fill;
+                const put = Math.min(space, remN);
+                c.fill += put;
+                remN -= put;
+              }
+            }
+            let remP = addedPollen;
+            for (const c of copy) {
+              if (remP <= 0) break;
+              if (c.type === "pollen" && c.fill < 100) {
+                const space = 100 - c.fill;
+                const put = Math.min(space, remP);
+                c.fill += put;
+                remP -= put;
+              }
+            }
+            return copy;
+          });
+
+          playTone(soundRef.current, 660, 0.1, "triangle");
+          const parts = [];
+          if (addedNectar > 0) parts.push(`+${addedNectar} néctar`);
+          if (addedPollen > 0) parts.push(`+${addedPollen} polen`);
+          if (addedWater > 0) parts.push(`+${addedWater} agua para enfriar`);
+          pushMessage(`¡Entrega en colmena! ${parts.join(", ")}.`);
+        } else if (bee.energy < 95) {
+          bee.energy = Math.min(100, bee.energy + 1.2);
+          setBeeEnergy(Math.round(bee.energy));
+        }
+      }
+
+      // Interacción con el bebedero de agua limpia (inferior izquierdo)
+      const pondX = 135;
+      const pondY = 395;
+      if (Math.hypot(bee.x - pondX, bee.y - pondY) < 34 && bee.water < 25) {
+        bee.water = Math.min(25, bee.water + 2);
+        bee.energy = Math.min(100, bee.energy + 0.6);
+        setBeeWater(bee.water);
+        setBeeEnergy(Math.round(bee.energy));
+        if (bee.water === 2 || bee.water === 25) {
+          playTone(soundRef.current, 540, 0.06, "sine");
+        }
+      }
+
+      // Interacción con flores
+      flowersRef.current = flowersRef.current.map((f) => {
+        const dist = Math.hypot(bee.x - f.x, bee.y - f.y);
+        if (dist < 26 && (f.nectar > 8 || f.pollen > 8)) {
+          const sp = FLOWER_SPECIES[f.species];
+          let didPollinate = false;
+
+          if (bee.pollenSpecies && bee.pollenSpecies === f.species && !f.pollinated) {
+            didPollinate = true;
+            f.pollinated = true;
+            f.pollinatedCount += 1;
+            f.fruitProgress = 25;
+            setPollinatedTotal((p) => p + 1);
+          }
+
+          const takeN = Math.min(f.nectar, sp.nectarValue);
+          const takeP = Math.min(f.pollen, sp.pollenValue);
+          f.nectar = Math.max(0, f.nectar - takeN * 0.55);
+          f.pollen = Math.max(0, f.pollen - takeP * 0.55);
+
+          bee.nectar = Math.min(60, bee.nectar + Math.round(takeN * 0.55));
+          bee.pollen = Math.min(40, bee.pollen + Math.round(takeP * 0.55));
+          bee.pollenSpecies = f.species;
+          bee.energy = Math.max(15, bee.energy - 1.2 * w.rainEnergyDrain);
+
+          setBeeNectar(bee.nectar);
+          setBeePollen(bee.pollen);
+          setBeePollenSpecies(bee.pollenSpecies);
+          setBeeEnergy(Math.round(bee.energy));
+
+          if (didPollinate) {
+            playTone(soundRef.current, 880, 0.12, "sine");
+            pushMessage(
+              `¡Polinización cruzada en ${sp.name}! La flor se prepara para dar ${sp.fruitLabel.toLowerCase()}.`
+            );
+          }
+        }
+        return f;
+      });
+
+      // Zona de plaguicidas (derecha) con deriva afectada por viento y lluvia
+      const spray = sprayRef.current;
+      const driftReach = Math.round(95 * w.driftMult);
+      const sprayLeftX = (bufferRef.current ? 635 : 595) - (driftReach - 95);
+      if (spray.active && bee.x > sprayLeftX) {
+        bee.disoriented = Math.min(100, bee.disoriented + 2.8 * w.driftMult);
+        bee.energy = Math.max(10, bee.energy - 0.5);
+        setBeeDisoriented(Math.round(bee.disoriented));
+        setBeeEnergy(Math.round(bee.energy));
+        setSublethalLoad((s) => Math.min(100, Number((s + 0.35 * w.driftMult).toFixed(1))));
+        playTone(soundRef.current, 210, 0.07, "sawtooth");
+        pushMessage(
+          w.id === "windy"
+            ? "¡Alerta! El viento fuerte amplía la deriva del plaguicida. Vuelve a la colmena."
+            : "¡Alerta! Deriva de plaguicida: la abeja pierde orientación y energía."
+        );
+      }
+
+      // --- DIBUJO DEL ESCENARIO ---
+      ctx.clearRect(0, 0, width, height);
+
+      // Cielo según clima
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, 115);
+      if (w.id === "rainy") {
+        skyGrad.addColorStop(0, "#94A3B8");
+        skyGrad.addColorStop(1, "#CBD5E1");
+      } else if (w.id === "heatwave") {
+        skyGrad.addColorStop(0, "#FDE68A");
+        skyGrad.addColorStop(1, "#FEF3C7");
+      } else {
+        skyGrad.addColorStop(0, "#BAE6FD");
+        skyGrad.addColorStop(1, "#E0F2FE");
+      }
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, 115);
+
+      // Sol o nubes
+      if (w.id === "sunny" || w.id === "heatwave") {
+        ctx.fillStyle = w.id === "heatwave" ? "#F97316" : "#FACC15";
+        ctx.beginPath();
+        ctx.arc(690, 44, w.id === "heatwave" ? 26 : 22, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "#E2E8F0";
+        ctx.beginPath();
+        ctx.arc(670, 42, 20, 0, Math.PI * 2);
+        ctx.arc(692, 42, 24, 0, Math.PI * 2);
+        ctx.arc(715, 44, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Líneas de viento
+      if (w.id === "windy") {
+        ctx.strokeStyle = "rgba(255,255,255,0.65)";
+        ctx.lineWidth = 1.6;
+        const t = performance.now() * 0.08;
+        for (let i = 0; i < 6; i++) {
+          const wy = 25 + i * 16;
+          const wx = ((width - ((t + i * 130) % (width + 120))) + width) % (width + 120);
+          ctx.beginPath();
+          ctx.moveTo(wx, wy);
+          ctx.lineTo(wx - 48, wy + 3);
+          ctx.stroke();
+        }
+      }
+
+      // Pradera
+      const fieldGrad = ctx.createLinearGradient(0, 115, 0, height);
+      if (w.id === "heatwave") {
+        fieldGrad.addColorStop(0, "#BEF264");
+        fieldGrad.addColorStop(1, "#A3E635");
+      } else {
+        fieldGrad.addColorStop(0, "#86EFAC");
+        fieldGrad.addColorStop(1, "#4ADE80");
+      }
+      ctx.fillStyle = fieldGrad;
+      ctx.fillRect(0, 115, width, height - 115);
+
+      // Bebedero de agua limpia
+      ctx.fillStyle = "#38BDF8";
+      ctx.beginPath();
+      ctx.ellipse(pondX, pondY, 36, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#0284C7";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "#0C4A6E";
+      ctx.font = "bold 10px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Agua limpia", pondX, pondY + 32);
+
+      // Parcela agrícola derecha (riesgo plaguicida)
+      ctx.fillStyle = "#E7E5E4";
+      ctx.fillRect(width - 135, 115, 135, height - 115);
+      ctx.strokeStyle = "#A8A29E";
+      ctx.strokeRect(width - 135, 115, 135, height - 115);
+      ctx.fillStyle = "#57534E";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText("Cultivo vecino", width - 68, 136);
+
+      if (bufferRef.current) {
+        ctx.fillStyle = "#F472B6";
+        for (let y = 130; y < height - 25; y += 26) {
+          ctx.beginPath();
+          ctx.arc(width - 146, y, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = "#9D174D";
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillText("Franja floral", width - 152, height - 10);
+      }
+
+      if (spray.active) {
+        const cloudWidth = driftReach + 40;
+        const grad = ctx.createLinearGradient(width - cloudWidth, 0, width, 0);
+        grad.addColorStop(0, "rgba(239, 68, 68, 0.0)");
+        grad.addColorStop(0.55, "rgba(239, 68, 68, 0.24)");
+        grad.addColorStop(1, "rgba(220, 38, 38, 0.45)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(width - cloudWidth, 115, cloudWidth, height - 115);
+
+        ctx.fillStyle = "#991B1B";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText(
+          w.id === "windy" ? "FUMIGACIÓN + DERIVA" : "FUMIGANDO",
+          width - Math.min(130, cloudWidth - 20),
+          156
+        );
+      } else if (spray.warning) {
+        ctx.fillStyle = "#B45309";
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText("Alerta: fumigación próxima", width - 85, 156);
+      }
+
+      // Colmena
+      ctx.fillStyle = "#D97706";
+      ctx.fillRect(hiveX - 28, hiveY - 22, 56, 44);
+      ctx.fillStyle = "#92400E";
+      ctx.fillRect(hiveX - 32, hiveY - 28, 64, 8);
+      ctx.fillStyle = "#451A03";
+      ctx.fillRect(hiveX - 10, hiveY + 6, 20, 10);
+      ctx.fillStyle = "#78350F";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText("Colmena", hiveX, hiveY + 36);
+
+      // Flores
+      for (const f of flowersRef.current) {
+        const sp = FLOWER_SPECIES[f.species];
+        const swayX = Math.sin(f.swayPhase) * (w.id === "windy" ? 4.5 : 1.5);
+        const fx = f.x + swayX;
+        const fy = f.y;
+
+        if (f.pollinated) {
+          ctx.strokeStyle = "rgba(34, 197, 94, 0.65)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 17, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = sp.petal;
+        for (let p = 0; p < 5; p++) {
+          const ang = (p * Math.PI * 2) / 5;
+          ctx.beginPath();
+          ctx.arc(fx + Math.cos(ang) * 7, fy + Math.sin(ang) * 7, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = sp.center;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (f.fruitReady) {
+          ctx.fillStyle = sp.fruitColor;
+          ctx.beginPath();
+          ctx.arc(fx + 12, fy - 10, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Lluvia animada encima del campo
+      if (w.id === "rainy") {
+        ctx.strokeStyle = "rgba(30, 64, 175, 0.42)";
+        ctx.lineWidth = 1.4;
+        const rt = performance.now() * 0.25;
+        for (let r = 0; r < 42; r++) {
+          const rx = ((r * 57 + rt * 0.4) % width);
+          const ry = ((r * 37 + rt) % height);
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx - 4, ry + 12);
+          ctx.stroke();
+        }
+      }
+
+      // Abeja
+      ctx.save();
+      ctx.translate(bee.x, bee.y);
+      ctx.rotate(bee.angle);
+
+      const wingLift = Math.sin(bee.wingPhase) * 4;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+      ctx.beginPath();
+      ctx.ellipse(-2, -8 + wingLift * 0.4, 7, 4, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(-2, 8 - wingLift * 0.4, 7, 4, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = bee.disoriented > 15 ? "#EF4444" : "#FACC15";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 7.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#1E293B";
+      ctx.fillRect(-5, -6.5, 3, 13);
+      ctx.fillRect(1, -6.5, 3, 13);
+
+      if (bee.pollen > 0) {
+        ctx.fillStyle = "#F59E0B";
+        ctx.beginPath();
+        ctx.arc(-3, 7, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (bee.water > 0) {
+        ctx.fillStyle = "#0284C7";
+        ctx.beginPath();
+        ctx.arc(6, -6, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(animId);
+  }, []);
+
+  const handleCanvasClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = e.currentTarget.width / rect.width;
+    const scaleY = e.currentTarget.height / rect.height;
+    targetPosRef.current = {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
+  };
+
+  const harvestCappedHoney = () => {
+    const cappedHoneyCells = cells.filter((c) => c.type === "honey" && c.capped);
+    if (cappedHoneyCells.length <= 2) {
+      pushMessage("Deja al menos 2 celdas de miel operculada como reserva para la colonia.");
+      return;
+    }
+    const toTake = cappedHoneyCells.slice(0, 2).map((c) => c.id);
+    setCells((prev) =>
+      prev.map((c) =>
+        toTake.includes(c.id) ? { ...c, type: "nectar", fill: 15, capped: false } : c
+      )
+    );
+    setHarvestedHoney((h) => h + 6);
+    playTone(soundOn, 740, 0.12, "triangle");
+    pushMessage("Cosechaste 6 kg de miel madura conservando reservas para el panal.");
+  };
+
+  const adjustRole = (role, delta) => {
+    setWorkers((prev) => {
+      const nextVal = prev[role] + delta;
+      if (nextVal < 5) return prev;
+      const otherKeys = Object.keys(prev).filter((k) => k !== role);
+      const firstOther = otherKeys[0];
+      const secondOther = otherKeys[1];
+      if (delta > 0 && prev[firstOther] > 5) {
+        return { ...prev, [role]: nextVal, [firstOther]: prev[firstOther] - delta };
+      }
+      if (delta > 0 && prev[secondOther] > 5) {
+        return { ...prev, [role]: nextVal, [secondOther]: prev[secondOther] - delta };
+      }
+      if (delta < 0) {
+        return { ...prev, [role]: nextVal, [firstOther]: prev[firstOther] - delta };
+      }
+      return prev;
+    });
+  };
+
+  const resetSimulation = () => {
+    flowersRef.current = createInitialFlowers();
+    setCells(createInitialCells());
+    beeRef.current = {
+      x: 105,
+      y: 230,
+      vx: 0,
+      vy: 0,
+      angle: 0,
+      nectar: 0,
+      pollen: 0,
+      water: 0,
+      pollenSpecies: null,
+      energy: 100,
+      disoriented: 0,
+      wingPhase: 0,
+    };
+    setBeeNectar(0);
+    setBeePollen(0);
+    setBeeWater(0);
+    setBeePollenSpecies(null);
+    setBeeEnergy(100);
+    setBeeDisoriented(0);
+    setHarvestedHoney(12);
+    setPollinatedTotal(2);
+    setSublethalLoad(4);
+    setHiveTemp(35.0);
+    setWeatherId("sunny");
+    setSeasonIdx(0);
+    setDayCount(1);
+    setDayProgress(18);
+    pushMessage("Simulación reiniciada: nuevo ciclo de colmena y campo.");
+  };
+
+  const renderWeatherIcon = (icon) => {
+    if (icon === "wind") return <Wind className="w-4 h-4 text-sky-700" />;
+    if (icon === "rain") return <CloudRain className="w-4 h-4 text-blue-700" />;
+    if (icon === "heat") return <Flame className="w-4 h-4 text-orange-600" />;
+    return <Sun className="w-4 h-4 text-amber-600" />;
+  };
+
+  const tempStatus =
+    Math.abs(hiveTemp - 35.0) <= 1.2
+      ? { label: "Óptima (35°C)", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" }
+      : { label: "Ajustar ventilación", cls: "text-amber-700 bg-amber-50 border-amber-200" };
+
+  return (
+    <div className="min-h-screen bg-amber-50/70 text-stone-800 flex flex-col">
+      {/* Encabezado */}
+      <header className="bg-amber-900 text-amber-50 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="bg-amber-400 text-amber-950 p-2 rounded-xl">
+            <Bug className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="font-bold text-lg leading-tight">Vida en la Colmena</h1>
+            <p className="text-xs text-amber-200">
+              Exploración, polinización, clima y gestión apícola
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="bg-amber-800/90 px-3 py-1.5 rounded-lg text-xs flex items-center gap-2">
+            <span className="font-semibold">
+              Día {dayCount} · {currentSeason.name}
+            </span>
+            <div className="w-16 h-2 bg-amber-950 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-amber-400 transition-all duration-300"
+                style={{ width: `${dayProgress}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={cycleWeatherManual}
+            title="Cambiar clima para probar su efecto"
+            className="bg-amber-100 text-amber-900 hover:bg-white px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
+          >
+            {renderWeatherIcon(currentWeather.icon)}
+            <span>{currentWeather.name}</span>
+            <RefreshCw className="w-3 h-3 opacity-70" />
+          </button>
+
+          <div className="bg-amber-800 p-1 rounded-lg flex text-xs">
+            <button
+              onClick={() => setAudienceMode("kids")}
+              className={`px-2.5 py-1 rounded-md font-medium transition ${
+                audienceMode === "kids" ? "bg-amber-400 text-amber-950" : "text-amber-100"
+              }`}
+            >
+              Explorador
+            </button>
+            <button
+              onClick={() => setAudienceMode("adults")}
+              className={`px-2.5 py-1 rounded-md font-medium transition ${
+                audienceMode === "adults" ? "bg-amber-400 text-amber-950" : "text-amber-100"
+              }`}
+            >
+              Apicultor
+            </button>
+          </div>
+
+          <button
+            onClick={() => setSoundOn((s) => !s)}
+            className="bg-amber-800 hover:bg-amber-700 p-2 rounded-lg text-amber-100 transition"
+            title={soundOn ? "Silenciar sonidos" : "Activar sonidos"}
+          >
+            {soundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
+
+          <button
+            onClick={resetSimulation}
+            className="bg-amber-800 hover:bg-amber-700 p-2 rounded-lg text-amber-100 transition"
+            title="Reiniciar partida"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => setShowNotebook(true)}
+            className="bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-semibold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 transition"
+          >
+            <BookOpen className="w-4 h-4" />
+            Cuaderno
+          </button>
+        </div>
+      </header>
+
+      {/* Banner de aviso / guía */}
+      <div className="bg-amber-100 border-b border-amber-200 px-4 py-2 text-xs sm:text-sm text-amber-950 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>{toast}</span>
+        </div>
+        <span className="hidden md:inline text-amber-800 font-medium">
+          Mover: Flechas / WASD o clic en el mapa
+        </span>
+      </div>
+
+      {/* Cuerpo principal */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-7xl w-full mx-auto">
+        {/* Columna izquierda: Campo y vuelo */}
+        <section className="lg:col-span-7 flex flex-col gap-3">
+          <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-3">
+            <div class
