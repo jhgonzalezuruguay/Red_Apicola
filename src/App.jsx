@@ -898,7 +898,7 @@ export default function App() {
             <Bug className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="font-bold text-lg leading-tight">Vida en la Colmena</h1>
+            <h1 className="font-bold text-lg leading-tight">Red Apícola</h1>
             <p className="text-xs text-amber-200">
               Exploración, polinización, clima y gestión apícola
             </p>
