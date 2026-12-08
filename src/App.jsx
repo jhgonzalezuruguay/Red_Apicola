@@ -935,7 +935,7 @@ export default function App() {
                 audienceMode === "kids" ? "bg-amber-400 text-amber-950" : "text-amber-100"
               }`}
             >
-              Explorador
+              Niños/Explorador
             </button>
             <button
               onClick={() => setAudienceMode("adults")}
