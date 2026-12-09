@@ -18,6 +18,8 @@ import {
   VolumeX,
   CheckCircle2,
   Compass,
+  Crown,
+  Home,
 } from "lucide-react";
 
 const FLOWER_SPECIES = {
@@ -32,7 +34,6 @@ const FLOWER_SPECIES = {
     pollenValue: 12,
     fruitLabel: "Naranja",
     fruitColor: "#F97316",
-    seasonHint: "Floración aromática y abundante néctar",
   },
   clover: {
     id: "clover",
@@ -45,7 +46,6 @@ const FLOWER_SPECIES = {
     pollenValue: 16,
     fruitLabel: "Semilla",
     fruitColor: "#16A34A",
-    seasonHint: "Excelente polen y fijación en el suelo",
   },
   eucalyptus: {
     id: "eucalyptus",
@@ -58,15 +58,42 @@ const FLOWER_SPECIES = {
     pollenValue: 10,
     fruitLabel: "Cápsula",
     fruitColor: "#65A30D",
-    seasonHint: "Néctar denso para reservas y cosecha",
   },
 };
 
 const SEASONS = [
-  { id: "spring", name: "Primavera", nectarMult: 1.25, pestRisk: 0.45, tempBase: 24 },
-  { id: "summer", name: "Verano", nectarMult: 1.0, pestRisk: 0.75, tempBase: 31 },
-  { id: "autumn", name: "Otoño", nectarMult: 0.85, pestRisk: 0.55, tempBase: 20 },
-  { id: "winter", name: "Invierno", nectarMult: 0.4, pestRisk: 0.15, tempBase: 13 },
+  {
+    id: "spring",
+    name: "Primavera",
+    nectarMult: 1.35,
+    pestRisk: 0.45,
+    tempBase: 24,
+    flowerBoost: 7,
+  },
+  {
+    id: "summer",
+    name: "Verano",
+    nectarMult: 1.05,
+    pestRisk: 0.75,
+    tempBase: 31,
+    flowerBoost: 2,
+  },
+  {
+    id: "autumn",
+    name: "Otoño",
+    nectarMult: 0.85,
+    pestRisk: 0.55,
+    tempBase: 20,
+    flowerBoost: 0,
+  },
+  {
+    id: "winter",
+    name: "Invierno",
+    nectarMult: 0.45,
+    pestRisk: 0.15,
+    tempBase: 13,
+    flowerBoost: -4,
+  },
 ];
 
 const WEATHER_TYPES = {
@@ -116,22 +143,44 @@ const WEATHER_TYPES = {
   },
 };
 
-function createInitialFlowers() {
+const BASE_FLOWER_POSITIONS = [
+  [220, 145], [275, 185], [190, 225], [320, 130], [355, 215], [250, 265],
+  [390, 165], [435, 235], [310, 295], [475, 145], [515, 205], [415, 295],
+  [165, 315], [235, 345], [365, 340], [465, 325], [535, 285], [295, 210],
+];
+
+const EXTRA_SPRING_POSITIONS = [
+  [205, 118], [260, 122], [385, 120], [445, 122],
+  [175, 272], [340, 255], [495, 255], [285, 368],
+  [425, 368], [525, 155],
+];
+
+const SECONDARY_HIVE_SPOTS = [
+  { x: 112, y: 118, label: "Colmena 2" },
+  { x: 565, y: 118, label: "Colmena 3" },
+  { x: 565, y: 375, label: "Colmena 4" },
+];
+
+function buildFlowersForSeason(season) {
   const speciesKeys = Object.keys(FLOWER_SPECIES);
-  const positions = [
-    [220, 145], [275, 185], [190, 225], [320, 130], [355, 215], [250, 265],
-    [390, 165], [435, 235], [310, 295], [475, 145], [515, 205], [415, 295],
-    [165, 315], [235, 345], [365, 340], [465, 325], [535, 285], [295, 210],
-  ];
-  return positions.map(([x, y], idx) => {
+  const delta = season.flowerBoost || 0;
+  let coords = [...BASE_FLOWER_POSITIONS];
+
+  if (delta > 0) {
+    coords = [...coords, ...EXTRA_SPRING_POSITIONS.slice(0, delta)];
+  } else if (delta < 0) {
+    coords = coords.slice(0, Math.max(8, coords.length + delta));
+  }
+
+  return coords.map(([x, y], idx) => {
     const spKey = speciesKeys[idx % speciesKeys.length];
     return {
       id: idx + 1,
       x,
       y,
       species: spKey,
-      nectar: 100,
-      pollen: 100,
+      nectar: season.id === "spring" ? 100 : 85,
+      pollen: season.id === "spring" ? 100 : 85,
       pollinated: false,
       pollinatedCount: 0,
       fruitProgress: 0,
@@ -180,6 +229,11 @@ export default function App() {
   const [dayProgress, setDayProgress] = useState(18);
   const [dayCount, setDayCount] = useState(1);
 
+  // Población, reinas y colmenas nuevas por enjambrazón
+  const [beePopulation, setBeePopulation] = useState(45);
+  const [queensCount, setQueensCount] = useState(1);
+  const [extraHives, setExtraHives] = useState([]);
+
   const [beeNectar, setBeeNectar] = useState(0);
   const [beePollen, setBeePollen] = useState(0);
   const [beeWater, setBeeWater] = useState(0);
@@ -212,17 +266,18 @@ export default function App() {
   const [showNotebook, setShowNotebook] = useState(false);
   const [activeNoteTab, setActiveNoteTab] = useState("life");
   const [toast, setToast] = useState(
-    "¡Hola! Mueve la abeja con las flechas, WASD o tocando el mapa para visitar las flores."
+    "¡Hola! Mueve la abeja con las flechas del teclado o tocando el mapa para visitar las flores."
   );
 
   const canvasRef = useRef(null);
   const keysRef = useRef({});
   const targetPosRef = useRef(null);
-  const flowersRef = useRef(createInitialFlowers());
+  const flowersRef = useRef(buildFlowersForSeason(SEASONS[0]));
   const weatherRef = useRef(weatherId);
   const sprayRef = useRef(sprayState);
   const bufferRef = useRef(bufferStrip);
   const seasonRef = useRef(SEASONS[seasonIdx]);
+  const extraHivesRef = useRef(extraHives);
   const soundRef = useRef(soundOn);
 
   const beeRef = useRef({
@@ -255,6 +310,10 @@ export default function App() {
   useEffect(() => {
     seasonRef.current = SEASONS[seasonIdx];
   }, [seasonIdx]);
+
+  useEffect(() => {
+    extraHivesRef.current = extraHives;
+  }, [extraHives]);
 
   useEffect(() => {
     soundRef.current = soundOn;
@@ -292,18 +351,54 @@ export default function App() {
     };
   }, []);
 
-  // Ciclo temporal, clima automático, temperatura del nido y fumigación
+  // Crecimiento del enjambre, nacimiento de reina y aparición de nueva colmena
+  useEffect(() => {
+    const growthTimer = setInterval(() => {
+      const tempOk = Math.abs(hiveTemp - 35.0) <= 2.2;
+      const nurseBoost = workers.nurses >= 25 ? 2.2 : 0.8;
+      const seasonBoost = seasonRef.current.id === "spring" ? 1.5 : 1.0;
+
+      setBeePopulation((prevPop) => {
+        const deltaPop = tempOk ? nurseBoost * seasonBoost : -0.6;
+        const nextPop = Math.max(20, Math.min(110, Math.round(prevPop + deltaPop)));
+
+        if (nextPop >= 100 && extraHivesRef.current.length < SECONDARY_HIVE_SPOTS.length) {
+          const spot = SECONDARY_HIVE_SPOTS[extraHivesRef.current.length];
+          setQueensCount((q) => q + 1);
+          setExtraHives((hList) => [...hList, spot]);
+          playTone(soundRef.current, 920, 0.16, "triangle");
+          pushMessage(
+            `¡Nació una nueva reina y creció el enjambre! Se formó la ${spot.label} en el campo.`
+          );
+          return 55;
+        }
+
+        return nextPop;
+      });
+    }, 2500);
+
+    return () => clearInterval(growthTimer);
+  }, [hiveTemp, workers.nurses]);
+
+  // Ciclo temporal, estaciones (más flores en primavera), clima, temperatura y fumigación
   useEffect(() => {
     const interval = setInterval(() => {
       setDayProgress((prev) => {
         if (prev >= 100) {
-          setDayCount((d) => d + 1);
-          setSeasonIdx((s) => (s + 1) % SEASONS.length);
+          const nextIdx = (seasonIdx + 1) % SEASONS.length;
+          const nextSeason = SEASONS[nextIdx];
           const weatherKeys = Object.keys(WEATHER_TYPES);
           const randomWeather = weatherKeys[Math.floor(Math.random() * weatherKeys.length)];
+
+          setDayCount((d) => d + 1);
+          setSeasonIdx(nextIdx);
+          flowersRef.current = buildFlowersForSeason(nextSeason);
           setWeatherId(randomWeather);
+
           pushMessage(
-            `¡Pasó un día! Ahora estamos en ${SEASONS[(seasonIdx + 1) % SEASONS.length].name} y el clima es ${WEATHER_TYPES[randomWeather].name}.`
+            nextSeason.id === "spring"
+              ? `¡Llegó la Primavera! Florecieron más flores en el campo y el clima es ${WEATHER_TYPES[randomWeather].name}.`
+              : `¡Pasó un día! Ahora estamos en ${nextSeason.name} y el clima es ${WEATHER_TYPES[randomWeather].name}.`
           );
           return 0;
         }
@@ -437,10 +532,15 @@ export default function App() {
       bee.energy = Math.max(12, bee.energy - moveDrain);
       setBeeEnergy(Math.round(bee.energy));
 
-      // Interacción con la colmena (izquierda)
+      // Interacción con la colmena principal o colmenas nuevas
       const hiveX = 76;
       const hiveY = 230;
-      if (Math.hypot(bee.x - hiveX, bee.y - hiveY) < 48) {
+      const nearMainHive = Math.hypot(bee.x - hiveX, bee.y - hiveY) < 48;
+      const nearExtraHive = extraHivesRef.current.some(
+        (h) => Math.hypot(bee.x - h.x, bee.y - h.y) < 42
+      );
+
+      if (nearMainHive || nearExtraHive) {
         if (bee.nectar > 0 || bee.pollen > 0 || bee.water > 0) {
           const addedNectar = bee.nectar;
           const addedPollen = bee.pollen;
@@ -460,6 +560,7 @@ export default function App() {
 
           if (addedNectar > 0 || addedPollen > 0) {
             setDeliveriesCount((c) => c + 1);
+            setBeePopulation((p) => Math.min(110, p + 4));
           }
           if (addedWater > 0) {
             setWaterDeliveriesCount((c) => c + 1);
@@ -496,14 +597,16 @@ export default function App() {
           if (addedNectar > 0) parts.push(`+${addedNectar} de néctar`);
           if (addedPollen > 0) parts.push(`+${addedPollen} de polen`);
           if (addedWater > 0) parts.push(`+${addedWater} de agua para refrescar`);
-          pushMessage(`¡Bien hecho! Dejaste en la colmena: ${parts.join(", ")}.`);
+          pushMessage(
+            `¡Bien hecho! Dejaste ${parts.join(", ")} y la familia de abejas creció un poco más.`
+          );
         } else if (bee.energy < 95) {
           bee.energy = Math.min(100, bee.energy + 1.2);
           setBeeEnergy(Math.round(bee.energy));
         }
       }
 
-      // Interacción con el agua limpia (abajo a la izquierda)
+      // Interacción con el agua limpia
       const pondX = 135;
       const pondY = 395;
       if (Math.hypot(bee.x - pondX, bee.y - pondY) < 34 && bee.water < 25) {
@@ -687,7 +790,7 @@ export default function App() {
         ctx.fillText("Pronto fumigarán", width - 85, 156);
       }
 
-      // Colmena
+      // Colmena principal
       ctx.fillStyle = "#D97706";
       ctx.fillRect(hiveX - 28, hiveY - 22, 56, 44);
       ctx.fillStyle = "#92400E";
@@ -696,7 +799,20 @@ export default function App() {
       ctx.fillRect(hiveX - 10, hiveY + 6, 20, 10);
       ctx.fillStyle = "#78350F";
       ctx.font = "bold 11px sans-serif";
-      ctx.fillText("Colmena", hiveX, hiveY + 36);
+      ctx.fillText("Colmena 1", hiveX, hiveY + 36);
+
+      // Nuevas colmenas formadas por enjambrazón y nueva reina
+      for (const h of extraHivesRef.current) {
+        ctx.fillStyle = "#F59E0B";
+        ctx.fillRect(h.x - 22, h.y - 17, 44, 34);
+        ctx.fillStyle = "#78350F";
+        ctx.fillRect(h.x - 25, h.y - 22, 50, 6);
+        ctx.fillStyle = "#451A03";
+        ctx.fillRect(h.x - 7, h.y + 4, 14, 8);
+        ctx.fillStyle = "#78350F";
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillText(h.label, h.x, h.y + 28);
+      }
 
       // Flores
       for (const f of flowersRef.current) {
@@ -840,7 +956,8 @@ export default function App() {
   };
 
   const resetSimulation = () => {
-    flowersRef.current = createInitialFlowers();
+    const springSeason = SEASONS[0];
+    flowersRef.current = buildFlowersForSeason(springSeason);
     setCells(createInitialCells());
     beeRef.current = {
       x: 105,
@@ -856,6 +973,9 @@ export default function App() {
       disoriented: 0,
       wingPhase: 0,
     };
+    setBeePopulation(45);
+    setQueensCount(1);
+    setExtraHives([]);
     setBeeNectar(0);
     setBeePollen(0);
     setBeeWater(0);
@@ -882,7 +1002,6 @@ export default function App() {
     return <Sun className="w-4 h-4 text-amber-600" />;
   };
 
-  // Misión guiada paso a paso para entender qué hacer
   const missionSteps = [
     {
       num: 1,
@@ -904,16 +1023,16 @@ export default function App() {
     },
     {
       num: 4,
-      title: "Lleva agua o cuida la colmena",
-      tip: "Visita el charco azul y vuelve a la colmena, o cosecha miel madura.",
-      done: waterDeliveriesCount > 0 || harvestedHoney >= 18,
+      title: "Haz crecer el enjambre hasta que nazca otra reina",
+      tip: "Lleva comida y cuida el calor para llegar a 100 abejas y formar otra colmena.",
+      done: queensCount >= 2 || extraHives.length >= 1,
     },
   ];
 
   const currentMission = missionSteps.find((m) => !m.done) || {
     num: 5,
-    title: "¡Misión cumplida! Sigue cuidando el campo y la colmena",
-    tip: "Prueba cambiar el clima o plantar la franja floral para proteger a las abejas.",
+    title: "¡Misión cumplida! Ya tienes otra reina y una nueva colmena",
+    tip: "Sigue cuidando las flores en primavera, el agua y las reservas de miel.",
     done: true,
   };
 
@@ -933,7 +1052,7 @@ export default function App() {
           <div>
             <h1 className="font-bold text-lg leading-tight">Red Apícola</h1>
             <p className="text-xs text-amber-200">
-              Vuela entre flores, haz miel, ayuda a las plantas y cuida la colmena
+              Vuela entre flores, haz miel, haz crecer el enjambre y crea nuevas colmenas
             </p>
           </div>
         </div>
@@ -1051,7 +1170,7 @@ export default function App() {
           <span>{toast}</span>
         </div>
         <span className="hidden md:inline text-amber-800 font-medium">
-          Mover: Flechas / WASD o clic en el mapa
+          Mover: Flechas del teclado o clic en el mapa
         </span>
       </div>
 
@@ -1117,7 +1236,7 @@ export default function App() {
               <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70">
                 <p className="font-semibold text-stone-700 mb-1 flex items-center gap-1">
                   <Flower2 className="w-3.5 h-3.5 text-amber-600" />
-                  Flores que puedes visitar:
+                  Flores en {currentSeason.name} ({flowersRef.current.length} activas):
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {Object.values(FLOWER_SPECIES).map((sp) => (
@@ -1149,7 +1268,29 @@ export default function App() {
         {/* Columna derecha: Simulador del panal y decisiones */}
         <section className="lg:col-span-5 flex flex-col gap-3">
           {/* Indicadores clave */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Abejas enjambre</span>
+                <Users className="w-4 h-4 text-amber-600" />
+              </div>
+              <div className="text-xl font-bold text-amber-900 mt-0.5">{beePopulation}/100</div>
+              <div className="text-[10px] text-stone-500 mt-0.5">Al llegar a 100 nace reina</div>
+            </div>
+
+            <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
+              <div className="text-xs text-stone-500 flex items-center justify-between">
+                <span>Reinas y colmenas</span>
+                <Crown className="w-4 h-4 text-amber-500" />
+              </div>
+              <div className="text-xl font-bold text-amber-900 mt-0.5">
+                {queensCount} reina{queensCount > 1 ? "s" : ""} · {1 + extraHives.length} col.
+              </div>
+              <div className="text-[10px] text-emerald-700 font-medium mt-0.5 flex items-center gap-1">
+                <Home className="w-3 h-3" /> Enjambrazón activa
+              </div>
+            </div>
+
             <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
               <div className="text-xs text-stone-500 flex items-center justify-between">
                 <span>Miel cosechada</span>
@@ -1168,7 +1309,7 @@ export default function App() {
 
             <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
               <div className="text-xs text-stone-500 flex items-center justify-between">
-                <span>Calor de la colmena</span>
+                <span>Calor colmena</span>
                 <Thermometer className="w-4 h-4 text-rose-500" />
               </div>
               <div className="text-lg font-bold text-stone-900 mt-0.5">{hiveTemp} °C</div>
@@ -1270,7 +1411,7 @@ export default function App() {
                 {
                   key: "nurses",
                   name: "Cuidadoras",
-                  desc: "Alimentan y cuidan a las abejitas bebé.",
+                  desc: "Alimentan y cuidan a las abejitas bebé para que crezca el enjambre.",
                   val: workers.nurses,
                 },
               ].map((role) => (
@@ -1315,8 +1456,8 @@ export default function App() {
                   </strong>
                 </p>
                 <p>
-                  • Lleva <strong>agua</strong> del bebedero a la colmena en olas de calor para sostener
-                  los 35 °C de cría.
+                  • Umbral de enjambrazón: <strong>100 abejas</strong> con cría a ~35 °C genera una
+                  nueva reina y abre una colmena secundaria.
                 </p>
               </div>
             )}
@@ -1343,10 +1484,10 @@ export default function App() {
 
             <div className="flex flex-wrap gap-1.5 my-3 text-xs">
               {[
-                { id: "life", label: "Vida y roles" },
+                { id: "life", label: "Vida y reinas" },
                 { id: "honey", label: "Cómo hacen miel" },
                 { id: "pollination", label: "Polinización" },
-                { id: "weather", label: "Clima y agua" },
+                { id: "weather", label: "Estaciones y clima" },
                 { id: "pesticides", label: "Plaguicidas" },
               ].map((tab) => (
                 <button
@@ -1366,8 +1507,9 @@ export default function App() {
             <div className="text-sm text-stone-700 leading-relaxed bg-amber-50/60 p-4 rounded-xl border border-amber-200/70">
               {activeNoteTab === "life" && (
                 <p>
-                  En la colmena cada abeja ayuda en algo distinto: unas cuidan a las crías, otras
-                  limpian o abanican con sus alas, y otras salen a buscar néctar, polen y agua.
+                  Cuando el enjambre crece mucho y hay buena comida y calor, nace una{" "}
+                  <strong>nueva reina</strong>. Parte de las abejas viajan con ella para armar una{" "}
+                  <strong>nueva colmena</strong> en el campo.
                 </p>
               )}
               {activeNoteTab === "honey" && (
@@ -1385,9 +1527,9 @@ export default function App() {
               )}
               {activeNoteTab === "weather" && (
                 <p>
-                  Con viento fuerte cuesta más volar y el humo o líquido llega más lejos. Con lluvia
-                  cansa más volar, pero se limpian restos. Cuando hace calor, llevan agua y
-                  abanican para que la cría esté a unos <strong>35 °C</strong>.
+                  En <strong>Primavera</strong> aparecen más flores y hay más néctar. Con viento
+                  cuesta más volar, con lluvia se lavan restos pero cansa más, y con calor hace
+                  falta agua y aire para mantener unos <strong>35 °C</strong>.
                 </p>
               )}
               {activeNoteTab === "pesticides" && (
