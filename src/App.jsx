@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Bug,
-  Droplets,
   Flower2,
   BookOpen,
   Sun,
@@ -17,6 +16,8 @@ import {
   Users,
   Volume2,
   VolumeX,
+  CheckCircle2,
+  Compass,
 } from "lucide-react";
 
 const FLOWER_SPECIES = {
@@ -78,7 +79,7 @@ const WEATHER_TYPES = {
     windX: 0,
     rainEnergyDrain: 1.0,
     tempDelta: 0,
-    desc: "Cielo despejado y vuelo estable. Ideal para pecorear y polinizar.",
+    desc: "Día tranquilo y luminoso: es muy fácil volar, juntar néctar y llevar polen de flor en flor.",
   },
   windy: {
     id: "windy",
@@ -89,7 +90,7 @@ const WEATHER_TYPES = {
     windX: -0.95,
     rainEnergyDrain: 1.15,
     tempDelta: -1.5,
-    desc: "Ráfagas empujan el vuelo y amplían la deriva de fumigaciones.",
+    desc: "El viento empuja a la abeja y hace que el humo o líquido de fumigación llegue más lejos.",
   },
   rainy: {
     id: "rainy",
@@ -100,7 +101,7 @@ const WEATHER_TYPES = {
     windX: -0.35,
     rainEnergyDrain: 2.1,
     tempDelta: -3.5,
-    desc: "Volar bajo la lluvia cansa rápido; lava residuos pero frena el néctar.",
+    desc: "Volar con lluvia cansa más a la abeja y baja el néctar, pero lava parte de los restos químicos.",
   },
   heatwave: {
     id: "heatwave",
@@ -111,7 +112,7 @@ const WEATHER_TYPES = {
     windX: 0.2,
     rainEnergyDrain: 1.1,
     tempDelta: 4.5,
-    desc: "Menos néctar por calor seco y mayor exigencia térmica en el panal.",
+    desc: "Hace mucho calor: hay menos néctar y conviene llevar agua del charco a la colmena para refrescar.",
   },
 };
 
@@ -186,6 +187,8 @@ export default function App() {
   const [beeEnergy, setBeeEnergy] = useState(100);
   const [beeDisoriented, setBeeDisoriented] = useState(0);
 
+  const [deliveriesCount, setDeliveriesCount] = useState(0);
+  const [waterDeliveriesCount, setWaterDeliveriesCount] = useState(0);
   const [cells, setCells] = useState(createInitialCells);
   const [harvestedHoney, setHarvestedHoney] = useState(12);
   const [pollinatedTotal, setPollinatedTotal] = useState(2);
@@ -209,7 +212,7 @@ export default function App() {
   const [showNotebook, setShowNotebook] = useState(false);
   const [activeNoteTab, setActiveNoteTab] = useState("life");
   const [toast, setToast] = useState(
-    "¡Bienvenido! Vuela a las flores, lleva néctar o agua a la colmena y vigila el clima y la fumigación."
+    "¡Hola! Mueve la abeja con las flechas, WASD o tocando el mapa para visitar las flores."
   );
 
   const canvasRef = useRef(null);
@@ -268,7 +271,7 @@ export default function App() {
     const order = ["sunny", "windy", "rainy", "heatwave"];
     const next = order[(order.indexOf(weatherId) + 1) % order.length];
     setWeatherId(next);
-    pushMessage(`Cambio de clima: ${WEATHER_TYPES[next].name}. ${WEATHER_TYPES[next].desc}`);
+    pushMessage(`Cambió el clima a ${WEATHER_TYPES[next].name}. ${WEATHER_TYPES[next].desc}`);
   };
 
   useEffect(() => {
@@ -300,14 +303,13 @@ export default function App() {
           const randomWeather = weatherKeys[Math.floor(Math.random() * weatherKeys.length)];
           setWeatherId(randomWeather);
           pushMessage(
-            `Nueva etapa: ${SEASONS[(seasonIdx + 1) % SEASONS.length].name} · Clima: ${WEATHER_TYPES[randomWeather].name}.`
+            `¡Pasó un día! Ahora estamos en ${SEASONS[(seasonIdx + 1) % SEASONS.length].name} y el clima es ${WEATHER_TYPES[randomWeather].name}.`
           );
           return 0;
         }
         return prev + 2;
       });
 
-      // Regeneración y maduración de flores y frutos
       flowersRef.current = flowersRef.current.map((f) => {
         const w = WEATHER_TYPES[weatherRef.current];
         const regenBoost =
@@ -327,7 +329,6 @@ export default function App() {
         };
       });
 
-      // Ciclo de fumigación en parcela derecha
       setSprayState((prev) => {
         const nextTimer = prev.timer + 1;
         if (!prev.active && nextTimer >= 12) {
@@ -343,7 +344,6 @@ export default function App() {
         };
       });
 
-      // Temperatura interna de la colmena (objetivo óptimo ~35 °C)
       setHiveTemp((prevTemp) => {
         const w = WEATHER_TYPES[weatherRef.current];
         const ambientEffect = (seasonRef.current.tempBase - 22) * 0.12 + w.tempDelta * 0.22;
@@ -353,7 +353,6 @@ export default function App() {
         return Number((prevTemp * 0.65 + clamped * 0.35).toFixed(1));
       });
 
-      // Maduración de néctar a miel operculada + lavado de residuos en lluvia
       setCells((prevCells) =>
         prevCells.map((c) => {
           if (c.type === "nectar" && c.fill >= 75) {
@@ -388,7 +387,6 @@ export default function App() {
       const bee = beeRef.current;
       const w = WEATHER_TYPES[weatherRef.current];
 
-      // Movimiento por teclado o clic
       let ax = 0;
       let ay = 0;
       const keys = keysRef.current;
@@ -412,7 +410,6 @@ export default function App() {
         }
       }
 
-      // Efecto del viento sobre el vuelo
       ax += w.windX * 0.085;
       if (w.id === "windy") {
         ay += Math.sin(performance.now() * 0.008) * 0.04;
@@ -436,7 +433,6 @@ export default function App() {
         bee.angle = Math.atan2(bee.vy, bee.vx);
       }
 
-      // Gasto energético (mayor bajo lluvia)
       const moveDrain = speed > 0.3 ? 0.025 * w.rainEnergyDrain : 0.006 * w.rainEnergyDrain;
       bee.energy = Math.max(12, bee.energy - moveDrain);
       setBeeEnergy(Math.round(bee.energy));
@@ -462,7 +458,11 @@ export default function App() {
           setBeePollenSpecies(null);
           setBeeEnergy(Math.round(bee.energy));
 
+          if (addedNectar > 0 || addedPollen > 0) {
+            setDeliveriesCount((c) => c + 1);
+          }
           if (addedWater > 0) {
+            setWaterDeliveriesCount((c) => c + 1);
             setHiveTemp((t) => Number(Math.max(33.5, t - addedWater * 0.04).toFixed(1)));
           }
 
@@ -493,17 +493,17 @@ export default function App() {
 
           playTone(soundRef.current, 660, 0.1, "triangle");
           const parts = [];
-          if (addedNectar > 0) parts.push(`+${addedNectar} néctar`);
-          if (addedPollen > 0) parts.push(`+${addedPollen} polen`);
-          if (addedWater > 0) parts.push(`+${addedWater} agua para enfriar`);
-          pushMessage(`¡Entrega en colmena! ${parts.join(", ")}.`);
+          if (addedNectar > 0) parts.push(`+${addedNectar} de néctar`);
+          if (addedPollen > 0) parts.push(`+${addedPollen} de polen`);
+          if (addedWater > 0) parts.push(`+${addedWater} de agua para refrescar`);
+          pushMessage(`¡Bien hecho! Dejaste en la colmena: ${parts.join(", ")}.`);
         } else if (bee.energy < 95) {
           bee.energy = Math.min(100, bee.energy + 1.2);
           setBeeEnergy(Math.round(bee.energy));
         }
       }
 
-      // Interacción con el bebedero de agua limpia (inferior izquierdo)
+      // Interacción con el agua limpia (abajo a la izquierda)
       const pondX = 135;
       const pondY = 395;
       if (Math.hypot(bee.x - pondX, bee.y - pondY) < 34 && bee.water < 25) {
@@ -513,6 +513,7 @@ export default function App() {
         setBeeEnergy(Math.round(bee.energy));
         if (bee.water === 2 || bee.water === 25) {
           playTone(soundRef.current, 540, 0.06, "sine");
+          pushMessage("¡Cargaste agua limpia! Llévala a la colmena para ayudar a enfriarla.");
         }
       }
 
@@ -549,14 +550,14 @@ export default function App() {
           if (didPollinate) {
             playTone(soundRef.current, 880, 0.12, "sine");
             pushMessage(
-              `¡Polinización cruzada en ${sp.name}! La flor se prepara para dar ${sp.fruitLabel.toLowerCase()}.`
+              `¡Polinizaste una flor de ${sp.shortName}! Ahora podrá formar ${sp.fruitLabel.toLowerCase()}.`
             );
           }
         }
         return f;
       });
 
-      // Zona de plaguicidas (derecha) con deriva afectada por viento y lluvia
+      // Zona de plaguicidas (derecha)
       const spray = sprayRef.current;
       const driftReach = Math.round(95 * w.driftMult);
       const sprayLeftX = (bufferRef.current ? 635 : 595) - (driftReach - 95);
@@ -569,15 +570,14 @@ export default function App() {
         playTone(soundRef.current, 210, 0.07, "sawtooth");
         pushMessage(
           w.id === "windy"
-            ? "¡Alerta! El viento fuerte amplía la deriva del plaguicida. Vuelve a la colmena."
-            : "¡Alerta! Deriva de plaguicida: la abeja pierde orientación y energía."
+            ? "¡Cuidado! El viento arrastra la fumigación más lejos. ¡Vuelve hacia la colmena!"
+            : "¡Cuidado! Hay fumigación en el cultivo vecino. ¡Aléjate hacia la izquierda!"
         );
       }
 
-      // --- DIBUJO DEL ESCENARIO ---
+      // Dibujo del escenario
       ctx.clearRect(0, 0, width, height);
 
-      // Cielo según clima
       const skyGrad = ctx.createLinearGradient(0, 0, 0, 115);
       if (w.id === "rainy") {
         skyGrad.addColorStop(0, "#94A3B8");
@@ -592,7 +592,6 @@ export default function App() {
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, width, 115);
 
-      // Sol o nubes
       if (w.id === "sunny" || w.id === "heatwave") {
         ctx.fillStyle = w.id === "heatwave" ? "#F97316" : "#FACC15";
         ctx.beginPath();
@@ -607,7 +606,6 @@ export default function App() {
         ctx.fill();
       }
 
-      // Líneas de viento
       if (w.id === "windy") {
         ctx.strokeStyle = "rgba(255,255,255,0.65)";
         ctx.lineWidth = 1.6;
@@ -622,7 +620,6 @@ export default function App() {
         }
       }
 
-      // Pradera
       const fieldGrad = ctx.createLinearGradient(0, 115, 0, height);
       if (w.id === "heatwave") {
         fieldGrad.addColorStop(0, "#BEF264");
@@ -647,7 +644,7 @@ export default function App() {
       ctx.textAlign = "center";
       ctx.fillText("Agua limpia", pondX, pondY + 32);
 
-      // Parcela agrícola derecha (riesgo plaguicida)
+      // Parcela agrícola derecha
       ctx.fillStyle = "#E7E5E4";
       ctx.fillRect(width - 135, 115, 135, height - 115);
       ctx.strokeStyle = "#A8A29E";
@@ -680,14 +677,14 @@ export default function App() {
         ctx.fillStyle = "#991B1B";
         ctx.font = "bold 11px sans-serif";
         ctx.fillText(
-          w.id === "windy" ? "FUMIGACIÓN + DERIVA" : "FUMIGANDO",
+          w.id === "windy" ? "FUMIGACIÓN + VIENTO" : "FUMIGANDO",
           width - Math.min(130, cloudWidth - 20),
           156
         );
       } else if (spray.warning) {
         ctx.fillStyle = "#B45309";
         ctx.font = "bold 11px sans-serif";
-        ctx.fillText("Alerta: fumigación próxima", width - 85, 156);
+        ctx.fillText("Pronto fumigarán", width - 85, 156);
       }
 
       // Colmena
@@ -737,7 +734,6 @@ export default function App() {
         }
       }
 
-      // Lluvia animada encima del campo
       if (w.id === "rainy") {
         ctx.strokeStyle = "rgba(30, 64, 175, 0.42)";
         ctx.lineWidth = 1.4;
@@ -809,7 +805,7 @@ export default function App() {
   const harvestCappedHoney = () => {
     const cappedHoneyCells = cells.filter((c) => c.type === "honey" && c.capped);
     if (cappedHoneyCells.length <= 2) {
-      pushMessage("Deja al menos 2 celdas de miel operculada como reserva para la colonia.");
+      pushMessage("Deja al menos 2 celdas con miel tapada para que las abejas tengan comida.");
       return;
     }
     const toTake = cappedHoneyCells.slice(0, 2).map((c) => c.id);
@@ -820,7 +816,7 @@ export default function App() {
     );
     setHarvestedHoney((h) => h + 6);
     playTone(soundOn, 740, 0.12, "triangle");
-    pushMessage("Cosechaste 6 kg de miel madura conservando reservas para el panal.");
+    pushMessage("¡Genial! Cosechaste 6 kg de miel y dejaste comida guardada para la colmena.");
   };
 
   const adjustRole = (role, delta) => {
@@ -866,6 +862,8 @@ export default function App() {
     setBeePollenSpecies(null);
     setBeeEnergy(100);
     setBeeDisoriented(0);
+    setDeliveriesCount(0);
+    setWaterDeliveriesCount(0);
     setHarvestedHoney(12);
     setPollinatedTotal(2);
     setSublethalLoad(4);
@@ -874,7 +872,7 @@ export default function App() {
     setSeasonIdx(0);
     setDayCount(1);
     setDayProgress(18);
-    pushMessage("Simulación reiniciada: nuevo ciclo de colmena y campo.");
+    pushMessage("¡Nueva partida! Empieza volando hacia una flor con néctar o polen.");
   };
 
   const renderWeatherIcon = (icon) => {
@@ -884,10 +882,45 @@ export default function App() {
     return <Sun className="w-4 h-4 text-amber-600" />;
   };
 
+  // Misión guiada paso a paso para entender qué hacer
+  const missionSteps = [
+    {
+      num: 1,
+      title: "Junta néctar o polen en una flor",
+      tip: "Lleva la abeja encima de una flor de colores.",
+      done: beeNectar > 0 || beePollen > 0 || deliveriesCount > 0,
+    },
+    {
+      num: 2,
+      title: "Vuelve a la colmena a dejarlo",
+      tip: "Regresa a la casita marrón de la izquierda.",
+      done: deliveriesCount > 0,
+    },
+    {
+      num: 3,
+      title: "Poliniza flores de la misma especie",
+      tip: "Pasa por flores del mismo tipo con polen para que nazcan frutos.",
+      done: pollinatedTotal >= 3,
+    },
+    {
+      num: 4,
+      title: "Lleva agua o cuida la colmena",
+      tip: "Visita el charco azul y vuelve a la colmena, o cosecha miel madura.",
+      done: waterDeliveriesCount > 0 || harvestedHoney >= 18,
+    },
+  ];
+
+  const currentMission = missionSteps.find((m) => !m.done) || {
+    num: 5,
+    title: "¡Misión cumplida! Sigue cuidando el campo y la colmena",
+    tip: "Prueba cambiar el clima o plantar la franja floral para proteger a las abejas.",
+    done: true,
+  };
+
   const tempStatus =
     Math.abs(hiveTemp - 35.0) <= 1.2
-      ? { label: "Óptima (35°C)", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" }
-      : { label: "Ajustar ventilación", cls: "text-amber-700 bg-amber-50 border-amber-200" };
+      ? { label: "Fresca y bien (35°C)", cls: "text-emerald-700 bg-emerald-50 border-emerald-200" }
+      : { label: "Necesita aire o agua", cls: "text-amber-700 bg-amber-50 border-amber-200" };
 
   return (
     <div className="min-h-screen bg-amber-50/70 text-stone-800 flex flex-col">
@@ -900,7 +933,7 @@ export default function App() {
           <div>
             <h1 className="font-bold text-lg leading-tight">Red Apícola</h1>
             <p className="text-xs text-amber-200">
-              Exploración, polinización, clima y gestión apícola
+              Vuela entre flores, haz miel, ayuda a las plantas y cuida la colmena
             </p>
           </div>
         </div>
@@ -935,7 +968,7 @@ export default function App() {
                 audienceMode === "kids" ? "bg-amber-400 text-amber-950" : "text-amber-100"
               }`}
             >
-              Niños/Explorador
+              Niños
             </button>
             <button
               onClick={() => setAudienceMode("adults")}
@@ -973,6 +1006,44 @@ export default function App() {
         </div>
       </header>
 
+      {/* Misión guiada paso a paso */}
+      <div className="bg-white border-b border-amber-200 px-4 py-2.5">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+          <div className="flex items-start gap-2.5">
+            <div className="bg-amber-100 text-amber-800 p-1.5 rounded-lg shrink-0 mt-0.5">
+              <Compass className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-amber-800">
+                {audienceMode === "kids"
+                  ? `Paso ${currentMission.num} de 4 · Tu misión ahora`
+                  : `Guía activa · Paso ${currentMission.num} de 4`}
+              </div>
+              <div className="text-sm font-bold text-stone-900">{currentMission.title}</div>
+              <div className="text-xs text-stone-600">{currentMission.tip}</div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {missionSteps.map((step) => (
+              <span
+                key={step.num}
+                className={`px-2.5 py-1 rounded-full font-semibold flex items-center gap-1 border ${
+                  step.done
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : step.num === currentMission.num
+                    ? "bg-amber-100 text-amber-950 border-amber-300"
+                    : "bg-stone-50 text-stone-500 border-stone-200"
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Paso {step.num}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* Banner de aviso / guía */}
       <div className="bg-amber-100 border-b border-amber-200 px-4 py-2 text-xs sm:text-sm text-amber-950 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -992,7 +1063,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-semibold">
-                  Néctar: {beeNectar}
+                  Néctar en abeja: {beeNectar}
                 </span>
                 <span className="px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-900 font-semibold">
                   Polen: {beePollen}
@@ -1006,7 +1077,7 @@ export default function App() {
                 </span>
                 {beeDisoriented > 10 && (
                   <span className="px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-semibold animate-pulse">
-                    Desorientada: {beeDisoriented}%
+                    Mareada por humo: {beeDisoriented}%
                   </span>
                 )}
               </div>
@@ -1016,8 +1087,8 @@ export default function App() {
                   setBufferStrip((b) => !b);
                   pushMessage(
                     !bufferStrip
-                      ? "Plantaste una franja floral de amortiguamiento para frenar la deriva química."
-                      : "Retiraste la franja floral de amortiguamiento."
+                      ? "¡Plantaste flores protectoras! Ayudan a frenar la fumigación del cultivo vecino."
+                      : "Quitaste la franja de flores protectoras."
                   );
                 }}
                 className={`px-3 py-1 rounded-full font-semibold border transition flex items-center gap-1 ${
@@ -1027,7 +1098,7 @@ export default function App() {
                 }`}
               >
                 <Sprout className="w-3.5 h-3.5" />
-                {bufferStrip ? "Franja floral activa" : "Plantar franja floral"}
+                {bufferStrip ? "Flores protectoras puestas" : "Poner flores protectoras"}
               </button>
             </div>
 
@@ -1046,7 +1117,7 @@ export default function App() {
               <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70">
                 <p className="font-semibold text-stone-700 mb-1 flex items-center gap-1">
                   <Flower2 className="w-3.5 h-3.5 text-amber-600" />
-                  Flores para polinizar y recolectar:
+                  Flores que puedes visitar:
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {Object.values(FLOWER_SPECIES).map((sp) => (
@@ -1067,7 +1138,7 @@ export default function App() {
               <div className="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70">
                 <p className="font-semibold text-stone-700 mb-1 flex items-center gap-1">
                   {renderWeatherIcon(currentWeather.icon)}
-                  Efecto climático actual ({currentWeather.name}):
+                  Cómo afecta el clima ({currentWeather.name}):
                 </p>
                 <p className="text-stone-600 leading-snug">{currentWeather.desc}</p>
               </div>
@@ -1089,7 +1160,7 @@ export default function App() {
 
             <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
               <div className="text-xs text-stone-500 flex items-center justify-between">
-                <span>Flores polinizadas</span>
+                <span>Flores ayudadas</span>
                 <Flower2 className="w-4 h-4 text-emerald-600" />
               </div>
               <div className="text-xl font-bold text-emerald-800 mt-0.5">{pollinatedTotal}</div>
@@ -1097,7 +1168,7 @@ export default function App() {
 
             <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
               <div className="text-xs text-stone-500 flex items-center justify-between">
-                <span>Clima interno</span>
+                <span>Calor de la colmena</span>
                 <Thermometer className="w-4 h-4 text-rose-500" />
               </div>
               <div className="text-lg font-bold text-stone-900 mt-0.5">{hiveTemp} °C</div>
@@ -1110,7 +1181,7 @@ export default function App() {
 
             <div className="bg-white p-3 rounded-2xl border border-amber-200/80 shadow-sm">
               <div className="text-xs text-stone-500 flex items-center justify-between">
-                <span>Carga química</span>
+                <span>Restos químicos</span>
                 <ShieldAlert className="w-4 h-4 text-red-500" />
               </div>
               <div className="text-xl font-bold text-stone-900 mt-0.5">{sublethalLoad}%</div>
@@ -1130,7 +1201,7 @@ export default function App() {
                 <h2 className="font-bold text-sm text-stone-800">Interior del Panal</h2>
                 <p className="text-xs text-stone-500">
                   {audienceMode === "kids"
-                    ? "Cría (centro), polen, néctar fresco y miel tapada con cera."
+                    ? "Aquí guardan comida, cuidan abejitas bebé y tapas la miel lista."
                     : "Maduración de néctar a miel operculada y equilibrio de reservas."}
                 </p>
               </div>
@@ -1177,27 +1248,29 @@ export default function App() {
           <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-3.5">
             <h2 className="font-bold text-sm text-stone-800 mb-2 flex items-center gap-1.5">
               <Users className="w-4 h-4 text-amber-600" />
-              Tareas de las Obreras (100%)
+              {audienceMode === "kids"
+                ? "¿Qué hacen las abejas obreras? (100%)"
+                : "Tareas de las Obreras (100%)"}
             </h2>
 
             <div className="space-y-2 text-xs">
               {[
                 {
                   key: "foragers",
-                  name: "Pecoreadoras",
-                  desc: "Salen a buscar néctar, polen y agua.",
+                  name: "Recolectoras",
+                  desc: "Salen al campo a buscar néctar, polen y agua.",
                   val: workers.foragers,
                 },
                 {
                   key: "ventilators",
-                  name: "Ventiladoras",
-                  desc: "Espesan el néctar y enfrían el nido.",
+                  name: "Abanicadoras",
+                  desc: "Mueven sus alas para refrescar y espesar la miel.",
                   val: workers.ventilators,
                 },
                 {
                   key: "nurses",
-                  name: "Nodrizas",
-                  desc: "Alimentan y cuidan la cría.",
+                  name: "Cuidadoras",
+                  desc: "Alimentan y cuidan a las abejitas bebé.",
                   val: workers.nurses,
                 },
               ].map((role) => (
@@ -1293,39 +1366,34 @@ export default function App() {
             <div className="text-sm text-stone-700 leading-relaxed bg-amber-50/60 p-4 rounded-xl border border-amber-200/70">
               {activeNoteTab === "life" && (
                 <p>
-                  Dentro de la colmena existe división del trabajo según la edad y las necesidades
-                  del nido: las abejas limpian, alimentan crías (nodrizas), construyen cera,
-                  ventilan y finalmente salen a pecorear néctar, polen, propóleo y agua.
+                  En la colmena cada abeja ayuda en algo distinto: unas cuidan a las crías, otras
+                  limpian o abanican con sus alas, y otras salen a buscar néctar, polen y agua.
                 </p>
               )}
               {activeNoteTab === "honey" && (
                 <p>
-                  La miel no aparece lista en la flor: las abejas recogen néctar, lo procesan y
-                  reducen su humedad con ventilación y manejo dentro del panal hasta que alcanza la
-                  densidad adecuada y queda <strong>operculada</strong> con cera.
+                  Las abejas toman el líquido dulce de las flores (néctar), lo trabajan en la
+                  colmena y mueven el aire para que espese. Cuando está lista, la tapan con cera:
+                  ¡eso es la miel!
                 </p>
               )}
               {activeNoteTab === "pollination" && (
                 <p>
-                  Al visitar flores de la misma especie, las abejas trasladan polen de una flor a
-                  otra. Eso favorece la fecundación, la formación de semillas y frutos, y la
-                  diversidad vegetal del entorno.
+                  Cuando la abeja vuela de una flor a otra del mismo tipo, lleva polen en su cuerpo.
+                  Así las plantas pueden formar semillas y frutos como naranjas o cápsulas.
                 </p>
               )}
               {activeNoteTab === "weather" && (
                 <p>
-                  El viento fuerte empuja el vuelo y expande la deriva de pulverizaciones; la
-                  lluvia dificulta volar y frena el néctar, pero limpia residuos; y en días de calor
-                  las abejas llevan agua y ventilan para mantener cerca de <strong>35 °C</strong> en
-                  la zona de cría.
+                  Con viento fuerte cuesta más volar y el humo o líquido llega más lejos. Con lluvia
+                  cansa más volar, pero se limpian restos. Cuando hace calor, llevan agua y
+                  abanican para que la cría esté a unos <strong>35 °C</strong>.
                 </p>
               )}
               {activeNoteTab === "pesticides" && (
                 <p>
-                  Los plaguicidas pueden provocar mortalidad directa o{" "}
-                  <strong>efectos subletales</strong> (desorientación, menor memoria o fatiga) que
-                  debilitan la colmena. Las franjas florales de amortiguamiento y el cuidado en la
-                  aplicación ayudan a reducir la deriva.
+                  Los productos químicos de los cultivos pueden marear o cansar a las abejas. Plantar
+                  flores protectoras alrededor ayuda a frenar parte de ese avance.
                 </p>
               )}
             </div>
